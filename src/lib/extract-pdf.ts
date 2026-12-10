@@ -6,8 +6,9 @@ export const MAX_FILE_BYTES = 4 * 1024 * 1024;
 // Fewer characters than this almost always means a scanned (image-only) PDF.
 const MIN_TEXT_CHARS = 200;
 
-// Cap what we keep so a huge PDF can't burn through the Groq free tier.
-const MAX_TEXT_CHARS = 20_000;
+// Cap what we keep (~3,000 tokens) so one request fits in the Groq free
+// tier's 8,000 tokens-per-minute limit alongside the job description.
+const MAX_TEXT_CHARS = 12_000;
 
 /** An error whose message is safe to show to the user. */
 export class ResumeError extends Error {

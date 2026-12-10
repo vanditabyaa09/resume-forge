@@ -1,9 +1,11 @@
 import { extractResumeText, ResumeError, validatePdf } from "@/lib/extract-pdf";
+import { analyzeResume, GROQ_MODEL } from "@/lib/groq";
 
 // Runs on Node.js, the default runtime in Next 16. Don't add a `runtime`
 // export: it's not allowed when cacheComponents is on.
 
-const MAX_JOB_DESCRIPTION_CHARS = 10_000;
+// ~1,500 tokens. Keeps one request inside Groq's free-tier per-minute limit.
+const MAX_JOB_DESCRIPTION_CHARS = 6_000;
 
 /**
  * POST /api/analyze
@@ -11,8 +13,7 @@ const MAX_JOB_DESCRIPTION_CHARS = 10_000;
  *   - resume: the PDF file (required)
  *   - jobDescription: plain text (optional)
  *
- * Step 2: returns the extracted text so we can check parsing works.
- * Step 3 will send this text to Groq and return the analysis instead.
+ * Returns { analysis, meta } where analysis matches ResumeAnalysis.
  */
 export async function POST(request: Request) {
   try {
@@ -33,20 +34,24 @@ export async function POST(request: Request) {
       typeof jobDescriptionField === "string" ? jobDescriptionField.trim() : "";
     if (jobDescription.length > MAX_JOB_DESCRIPTION_CHARS) {
       throw new ResumeError(
-        "The job description is too long. Please keep it under 10,000 characters.",
+        "The job description is too long. Please keep it under 6,000 characters.",
       );
     }
 
     validatePdf(resume);
     const { text, pages, truncated } = await extractResumeText(resume);
 
+    const analysis = await analyzeResume(text, jobDescription);
+
     return Response.json({
-      fileName: resume.name,
-      pages,
-      characters: text.length,
-      truncated,
-      hasJobDescription: jobDescription.length > 0,
-      text,
+      analysis,
+      meta: {
+        fileName: resume.name,
+        pages,
+        truncated,
+        hasJobDescription: jobDescription.length > 0,
+        model: GROQ_MODEL,
+      },
     });
   } catch (error) {
     if (error instanceof ResumeError) {

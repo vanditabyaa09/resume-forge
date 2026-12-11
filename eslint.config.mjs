@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Runtime files from a VS Code extension (Copilot App Modernization), not Folio code.
+    ".github/modernize/**",
   ]),
 ]);
 

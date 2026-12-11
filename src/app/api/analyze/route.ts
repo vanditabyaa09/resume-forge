@@ -1,19 +1,19 @@
 import { extractResumeText, ResumeError, validatePdf } from "@/lib/extract-pdf";
-import { analyzeResume, GROQ_MODEL } from "@/lib/groq";
+import { analyzeResume, assessCandidate, GROQ_MODEL } from "@/lib/groq";
+import { readJobDescription } from "@/lib/job-description";
 
 // Runs on Node.js, the default runtime in Next 16. Don't add a `runtime`
 // export: it's not allowed when cacheComponents is on.
-
-// ~1,500 tokens. Keeps one request inside Groq's free-tier per-minute limit.
-const MAX_JOB_DESCRIPTION_CHARS = 6_000;
 
 /**
  * POST /api/analyze
  * Body: multipart form data with
  *   - resume: the PDF file (required)
- *   - jobDescription: plain text (optional)
+ *   - mode: "seeker" (default) or "recruiter"
+ *   - jobDescription: pasted text (optional for seeker, required for recruiter)
+ *   - jobDescriptionFile: PDF or .txt instead of pasted text
  *
- * Returns { analysis, meta } where analysis matches ResumeAnalysis.
+ * Returns { mode: "seeker", analysis, meta } or { mode: "recruiter", assessment, meta }.
  */
 export async function POST(request: Request) {
   try {
@@ -24,35 +24,38 @@ export async function POST(request: Request) {
       throw new ResumeError("Send the resume as multipart form data.");
     }
 
+    const mode = formData.get("mode") === "recruiter" ? "recruiter" : "seeker";
+
     const resume = formData.get("resume");
     if (!(resume instanceof File)) {
       throw new ResumeError("No resume uploaded. Please choose a PDF file.");
     }
+    validatePdf(resume);
 
-    const jobDescriptionField = formData.get("jobDescription");
-    const jobDescription =
-      typeof jobDescriptionField === "string" ? jobDescriptionField.trim() : "";
-    if (jobDescription.length > MAX_JOB_DESCRIPTION_CHARS) {
-      throw new ResumeError(
-        "The job description is too long. Please keep it under 6,000 characters.",
-      );
+    const jobDescription = await readJobDescription(formData);
+    if (mode === "recruiter" && !jobDescription.text) {
+      throw new ResumeError("Add the job description you're hiring for.");
     }
 
-    validatePdf(resume);
     const { text, pages, truncated } = await extractResumeText(resume);
 
-    const analysis = await analyzeResume(text, jobDescription);
+    const meta = {
+      fileName: resume.name,
+      pages,
+      truncated,
+      hasJobDescription: jobDescription.text.length > 0,
+      jobDescriptionSource: jobDescription.source,
+      jobDescriptionTruncated: jobDescription.truncated,
+      model: GROQ_MODEL,
+    };
 
-    return Response.json({
-      analysis,
-      meta: {
-        fileName: resume.name,
-        pages,
-        truncated,
-        hasJobDescription: jobDescription.length > 0,
-        model: GROQ_MODEL,
-      },
-    });
+    if (mode === "recruiter") {
+      const assessment = await assessCandidate(text, jobDescription.text);
+      return Response.json({ mode, assessment, meta });
+    }
+
+    const analysis = await analyzeResume(text, jobDescription.text);
+    return Response.json({ mode, analysis, meta });
   } catch (error) {
     if (error instanceof ResumeError) {
       return Response.json({ error: error.message }, { status: error.status });

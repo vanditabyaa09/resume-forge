@@ -1,26 +1,91 @@
 @import "tailwindcss";
 
+/* Dark mode is driven by a `dark` class on <html> (set before paint in layout.tsx). */
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #f7f6f2; /* warm off-white */
+  --surface: #ffffff;
+  --subtle: #f0eee8;
+  --fg: #1c1d1a;
+  --muted: #6b6b64;
+  --line: #e3e0d8;
+  --accent: #2f5d46; /* forest green */
+  --accent-fg: #ffffff;
+  --accent-soft: #e6eee8;
+  --warn: #9a6a14;
+  --warn-soft: #f6eedc;
+  --bad: #9e3d36;
+  --bad-soft: #f6e5e2;
+}
+
+.dark {
+  --bg: #111312;
+  --surface: #171a18;
+  --subtle: #1d211f;
+  --fg: #e9e8e3;
+  --muted: #9a9b94;
+  --line: #2a2f2c;
+  --accent: #8cc4a2;
+  --accent-fg: #0f1a14;
+  --accent-soft: #1b2a21;
+  --warn: #d9b06a;
+  --warn-soft: #2b2517;
+  --bad: #e0918a;
+  --bad-soft: #2e1d1b;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-subtle: var(--subtle);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-serif: var(--font-instrument-serif);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  color-scheme: light;
+}
+html.dark {
+  color-scheme: dark;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background: var(--bg);
+  color: var(--fg);
   font-family: var(--font-geist-sans), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fade-in {
+    animation: fade-in 0.4s ease-out both;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }

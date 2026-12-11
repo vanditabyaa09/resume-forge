@@ -83,7 +83,7 @@ export async function extractResumeText(file: File): Promise<ExtractedResume> {
   };
 }
 
-function cleanText(text: string): string {
+export function cleanText(text: string): string {
   return text
     .replace(/\r\n?/g, "\n") // normalise line endings
     .replace(/[ \t ]+/g, " ") // collapse runs of spaces/tabs

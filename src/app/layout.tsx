@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import "./globals.css";
 
@@ -24,7 +24,21 @@ const instrumentSerif = Instrument_Serif({
 export const metadata: Metadata = {
   title: "Folio | AI Resume Analyzer",
   description:
-    "Upload your resume and get an honest AI review: scores, job match, missing keywords and better bullet points.",
+    "Upload your resume and get an honest AI review: scores, job match, missing keywords and better bullet points. Recruiters can screen candidates against a job description.",
+  applicationName: "Folio",
+  openGraph: {
+    title: "Folio | AI Resume Analyzer",
+    description: "An honest AI review of your resume in seconds, or screen a candidate for a role.",
+    type: "website",
+  },
+};
+
+// Colours the mobile browser bar to match the page background.
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f7f6f2" },
+    { media: "(prefers-color-scheme: dark)", color: "#111312" },
+  ],
 };
 
 // Runs before first paint so the page never flashes the wrong theme.

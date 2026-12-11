@@ -51,13 +51,7 @@ export function Report({
             {meta.hasJobDescription && " · with job description"}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onReset}
-          className="rounded-md border border-line bg-surface px-4 py-2 text-sm font-medium transition-colors hover:bg-subtle"
-        >
-          ↺ Analyze another
-        </button>
+        <ReportActions onReset={onReset} resetLabel="↺ Analyze another" />
       </div>
 
       <TruncationNotes meta={meta} />
@@ -78,14 +72,16 @@ export function Report({
                   return (
                     <tr key={key} className="border-t border-line">
                       <td className="py-3 pr-4">
-                        <span className="block">{label}</span>
-                        <span className="block font-mono text-[11px] text-muted">{hint}</span>
+                        <span className="block whitespace-nowrap">{label}</span>
+                        <span className="hidden font-mono text-[11px] text-muted sm:block">
+                          {hint}
+                        </span>
                       </td>
                       <td className="w-full py-3 pr-4">
                         <ScoreBar score={score} />
                       </td>
                       <td className="py-3 pr-3 text-right font-mono">{score}</td>
-                      <td className="py-3 text-right">
+                      <td className="hidden py-3 text-right sm:table-cell">
                         <Tag tone={scoreTone(score)} />
                       </td>
                     </tr>
@@ -288,7 +284,7 @@ function CopyButton({ text }: { text: string }) {
     <button
       type="button"
       onClick={copy}
-      className="shrink-0 rounded px-2 py-1 font-mono text-[11px] text-accent transition-colors hover:bg-accent/10"
+      className="shrink-0 rounded px-2 py-1 font-mono text-[11px] text-accent transition-colors hover:bg-accent/10 print:hidden"
       aria-label="Copy improved bullet"
     >
       {copied ? "Copied" : "Copy"}
@@ -310,6 +306,28 @@ export function TruncationNotes({ meta }: { meta: ReportMeta }) {
           The job description file is very long, so only the first 6,000 characters were used.
         </p>
       )}
+    </div>
+  );
+}
+
+/** Header buttons on a report: save as PDF (via print) and start over. */
+export function ReportActions({ onReset, resetLabel }: { onReset: () => void; resetLabel: string }) {
+  return (
+    <div className="flex flex-wrap gap-2 print:hidden">
+      <button
+        type="button"
+        onClick={() => window.print()}
+        className="rounded-md border border-line bg-surface px-4 py-2 text-sm font-medium transition-colors hover:bg-subtle"
+      >
+        Save as PDF
+      </button>
+      <button
+        type="button"
+        onClick={onReset}
+        className="rounded-md bg-fg px-4 py-2 text-sm font-medium text-bg transition-opacity hover:opacity-85"
+      >
+        {resetLabel}
+      </button>
     </div>
   );
 }

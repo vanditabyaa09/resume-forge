@@ -48,6 +48,14 @@ You need Node.js 20.9 or later and a free Groq API key.
 | `npm run build` | Build for production            |
 | `npm start`     | Serve the production build      |
 | `npm run lint`  | Run ESLint                      |
+| `npm test`      | Run the tests once              |
+| `npm run test:watch` | Run the tests and re-run them on every change |
+
+## Testing
+
+Tests use [Vitest](https://vitest.dev) and sit next to the code they test (`*.test.ts`). They cover PDF checks and text extraction, job description input, the cleanup of model replies, the Groq error handling, and the `/api/analyze` route in both modes.
+
+The tests never call the real Groq API. The Groq client is replaced with a fake, so they run in under a second, use no API quota, and don't need a key. Test PDFs are built in memory by `src/test/make-pdf.ts`, so there are no fixture files.
 
 ## Limits
 

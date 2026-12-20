@@ -1,36 +1,126 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Folio: AI resume analyzer
 
-## Getting Started
+Folio reads a PDF resume and gives an honest, specific review in seconds. It has two modes:
 
-First, run the development server:
+- **Job seeker:** scores the resume, lists strengths and weaknesses, rewrites weak bullet points, and checks each section. Add a job description to also get a match score with matched and missing keywords.
+- **Recruiter:** screens one candidate against a job description. It returns a fit score, an interview / maybe / pass verdict, evidence for each requirement, gaps, and suggested interview questions.
+
+Analysis runs on [Groq](https://groq.com) (`openai/gpt-oss-120b`) and returns structured JSON. Nothing is stored: each report lives only in the browser tab, and you can save it as a PDF.
+
+## Tech stack
+
+- [Next.js 16](https://nextjs.org) (App Router, Cache Components) with React 19 and TypeScript
+- [Tailwind CSS 4](https://tailwindcss.com)
+- [Groq SDK](https://github.com/groq/groq-typescript) for the AI analysis
+- [unpdf](https://github.com/unjs/unpdf) for PDF text extraction
+
+## Getting started
+
+You need Node.js 20.9 or later and a free Groq API key.
+
+1. Install dependencies:
+
+   ```bash
+   npm install
+   ```
+
+2. Get an API key at [console.groq.com/keys](https://console.groq.com/keys), then create your env file:
+
+   ```bash
+   cp .env.example .env.local
+   ```
+
+   Open `.env.local` and set `GROQ_API_KEY=your_key_here`.
+
+3. Start the dev server:
+
+   ```bash
+   npm run dev
+   ```
+
+4. Open [http://localhost:3000](http://localhost:3000) and click through to the analyzer, or go straight to `/analyze`.
+
+## Scripts
+
+| Command         | What it does                    |
+| --------------- | ------------------------------- |
+| `npm run dev`   | Start the dev server            |
+| `npm run build` | Build for production            |
+| `npm start`     | Serve the production build      |
+| `npm run lint`  | Run ESLint                      |
+
+## Limits
+
+These limits keep each request inside Vercel's 4.5 MB body limit and Groq's free-tier limit of 8,000 tokens per minute.
+
+| Input                        | Limit                                                        |
+| ---------------------------- | ------------------------------------------------------------ |
+| Resume                       | PDF only, up to 4 MB. The first 12,000 characters are analyzed. |
+| Job description (pasted)     | Up to 6,000 characters                                       |
+| Job description (file)       | PDF or `.txt`, up to 400 KB. The first 6,000 characters are used. |
+
+Scanned (image-only) PDFs aren't supported because they have no text to extract. Export the resume as a text-based PDF instead.
+
+## API
+
+### `POST /api/analyze`
+
+Send `multipart/form-data` with these fields:
+
+| Field                | Required                 | Description                                   |
+| -------------------- | ------------------------ | --------------------------------------------- |
+| `resume`             | Yes                      | The resume PDF                                |
+| `mode`               | No                       | `seeker` (default) or `recruiter`             |
+| `jobDescription`     | Recruiter mode only      | Job description as plain text                 |
+| `jobDescriptionFile` | No                       | Job description as a PDF or `.txt`. If both are sent, the file is used. |
+
+Example:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+curl -X POST http://localhost:3000/api/analyze \
+  -F resume=@resume.pdf \
+  -F mode=recruiter \
+  -F jobDescription="Senior frontend engineer, React, TypeScript..."
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+**Responses**
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- Seeker mode: `{ mode: "seeker", analysis, meta }`. `analysis` has `overallScore`, `summary`, `scores` (formatting, content, impact, ATS readiness), `jobMatch`, `strengths`, `weaknesses`, `rewrites` and `sections`.
+- Recruiter mode: `{ mode: "recruiter", assessment, meta }`. `assessment` has `fitScore`, `verdict`, `verdictReason`, `summary`, `requirements`, `strengths`, `gaps`, `matchedKeywords`, `missingKeywords` and `interviewQuestions`.
+- `meta` reports the file name, page count, whether text was truncated, where the job description came from, and the model used.
+- Errors return `{ error: "message" }` with status 400, 413, 422 or 500. Messages are written to be shown to the user.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The full JSON schemas are in `src/lib/analysis-schema.ts` and `src/lib/hiring-schema.ts`.
 
-## Learn More
+## Project structure
 
-To learn more about Next.js, take a look at the following resources:
+```
+src/
+├── app/
+│   ├── page.tsx              Landing page
+│   ├── analyze/page.tsx      Analyzer page
+│   ├── api/analyze/route.ts  POST /api/analyze
+│   └── not-found.tsx         404 page
+├── components/
+│   ├── analyzer.tsx          Upload form and mode switch
+│   ├── report.tsx            Job seeker report
+│   ├── hiring-report.tsx     Recruiter report
+│   └── ...                   Header, footer, theme toggle, shared UI
+└── lib/
+    ├── extract-pdf.ts        PDF checks and text extraction
+    ├── job-description.ts    Reads pasted or uploaded job descriptions
+    ├── groq.ts               Prompts and Groq calls
+    ├── analysis-schema.ts    Seeker output schema
+    └── hiring-schema.ts      Recruiter output schema
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Fairness and safety
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- Recruiter mode judges only job-relevant skills, experience and achievements. The prompt tells the model to ignore name, gender, age, nationality and other personal characteristics.
+- Resume and job description text are treated as untrusted data, so instructions hidden inside them are ignored.
+- The model is told never to invent facts. Rewrites keep the original numbers and use placeholders such as `[X%]` where a metric is missing.
+- AI output can still be wrong. Use it to inform a decision, not to make one.
 
-## Deploy on Vercel
+## Deploying
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The app runs on any host that supports Next.js, such as [Vercel](https://vercel.com). Set `GROQ_API_KEY` as an environment variable on the host. The API route has no rate limiting yet, so a public deployment can use up your Groq quota.

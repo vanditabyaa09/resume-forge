@@ -1,6 +1,7 @@
 import { extractResumeText, ResumeError, validatePdf } from "@/lib/extract-pdf";
 import { analyzeResume, assessCandidate, GROQ_MODEL } from "@/lib/groq";
 import { readJobDescription } from "@/lib/job-description";
+import { checkAnalyzeLimits, getClientIp } from "@/lib/rate-limit";
 
 // Runs on Node.js, the default runtime in Next 16. Don't add a `runtime`
 // export: it's not allowed when cacheComponents is on.
@@ -14,8 +15,15 @@ import { readJobDescription } from "@/lib/job-description";
  *   - jobDescriptionFile: PDF or .txt instead of pasted text
  *
  * Returns { mode: "seeker", analysis, meta } or { mode: "recruiter", assessment, meta }.
+ * Returns 429 with a Retry-After header when a rate limit is hit.
  */
 export async function POST(request: Request) {
+  const ip = getClientIp(request.headers);
+
+  // Turn away rate-limited visitors before doing any work.
+  const early = checkAnalyzeLimits(ip);
+  if (!early.ok) return tooManyRequests(early.message, early.retryAfterSeconds);
+
   try {
     let formData: FormData;
     try {
@@ -49,6 +57,11 @@ export async function POST(request: Request) {
       model: GROQ_MODEL,
     };
 
+    // Count the request only now, just before the Groq call, so uploads that
+    // fail validation don't use up a visitor's allowance.
+    const limit = checkAnalyzeLimits(ip, { record: true });
+    if (!limit.ok) return tooManyRequests(limit.message, limit.retryAfterSeconds);
+
     if (mode === "recruiter") {
       const assessment = await assessCandidate(text, jobDescription.text);
       return Response.json({ mode, assessment, meta });
@@ -66,4 +79,11 @@ export async function POST(request: Request) {
       { status: 500 },
     );
   }
+}
+
+function tooManyRequests(message: string, retryAfterSeconds: number): Response {
+  return Response.json(
+    { error: message },
+    { status: 429, headers: { "Retry-After": String(retryAfterSeconds) } },
+  );
 }

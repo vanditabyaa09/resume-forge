@@ -53,7 +53,7 @@ You need Node.js 20.9 or later and a free Groq API key.
 
 ## Testing
 
-Tests use [Vitest](https://vitest.dev) and sit next to the code they test (`*.test.ts`). They cover PDF checks and text extraction, job description input, the cleanup of model replies, the Groq error handling, and the `/api/analyze` route in both modes.
+Tests use [Vitest](https://vitest.dev) and sit next to the code they test (`*.test.ts`). They cover PDF checks and text extraction, job description input, the cleanup of model replies, the Groq error handling, the rate limiter, and the `/api/analyze` route in both modes.
 
 The tests never call the real Groq API. The Groq client is replaced with a fake, so they run in under a second, use no API quota, and don't need a key. Test PDFs are built in memory by `src/test/make-pdf.ts`, so there are no fixture files.
 
@@ -68,6 +68,19 @@ These limits keep each request inside Vercel's 4.5 MB body limit and Groq's free
 | Job description (file)       | PDF or `.txt`, up to 400 KB. The first 6,000 characters are used. |
 
 Scanned (image-only) PDFs aren't supported because they have no text to extract. Export the resume as a text-based PDF instead.
+
+### Rate limits
+
+`/api/analyze` limits how often it calls Groq, so one visitor can't use up the quota:
+
+| Limit          | Value                          |
+| -------------- | ------------------------------ |
+| Per visitor    | 5 analyses per 10 minutes      |
+| Whole site     | 3 analyses per minute          |
+
+Only requests that reach the AI step count, so an upload rejected for being the wrong file type doesn't use up an analysis. Change the limits in `src/lib/rate-limit.ts`.
+
+Counts are kept in memory. That works on a single server instance, which is how Folio runs on Render. If you run more than one instance, each one keeps its own counts, so move the store to something shared, such as Redis. Visitors are identified by the `CF-Connecting-IP` header that Render's Cloudflare proxy sets, falling back to `X-Forwarded-For` on other hosts.
 
 ## API
 
@@ -96,7 +109,7 @@ curl -X POST http://localhost:3000/api/analyze \
 - Seeker mode: `{ mode: "seeker", analysis, meta }`. `analysis` has `overallScore`, `summary`, `scores` (formatting, content, impact, ATS readiness), `jobMatch`, `strengths`, `weaknesses`, `rewrites` and `sections`.
 - Recruiter mode: `{ mode: "recruiter", assessment, meta }`. `assessment` has `fitScore`, `verdict`, `verdictReason`, `summary`, `requirements`, `strengths`, `gaps`, `matchedKeywords`, `missingKeywords` and `interviewQuestions`.
 - `meta` reports the file name, page count, whether text was truncated, where the job description came from, and the model used.
-- Errors return `{ error: "message" }` with status 400, 413, 422 or 500. Messages are written to be shown to the user.
+- Errors return `{ error: "message" }` with status 400, 413, 422, 429, 500, 502 or 504. Messages are written to be shown to the user. A 429 from the rate limiter also includes a `Retry-After` header in seconds.
 
 The full JSON schemas are in `src/lib/analysis-schema.ts` and `src/lib/hiring-schema.ts`.
 
@@ -118,6 +131,7 @@ src/
     ├── extract-pdf.ts        PDF checks and text extraction
     ├── job-description.ts    Reads pasted or uploaded job descriptions
     ├── groq.ts               Prompts and Groq calls
+    ├── rate-limit.ts         Per-visitor and site-wide limits
     ├── analysis-schema.ts    Seeker output schema
     └── hiring-schema.ts      Recruiter output schema
 ```
@@ -131,4 +145,14 @@ src/
 
 ## Deploying
 
-The app runs on any host that supports Next.js, such as [Vercel](https://vercel.com). Set `GROQ_API_KEY` as an environment variable on the host. The API route has no rate limiting yet, so a public deployment can use up your Groq quota.
+Folio is set up to run on [Render](https://render.com) as a web service:
+
+| Setting               | Value                          |
+| --------------------- | ------------------------------ |
+| Runtime               | Node                           |
+| Build command         | `npm install && npm run build` |
+| Start command         | `npm start`                    |
+| Environment variables | `GROQ_API_KEY`                 |
+| Instances             | 1 (see [Rate limits](#rate-limits)) |
+
+`next start` listens on the port Render provides, so no port setting is needed. On the free plan the service sleeps after about 15 minutes without traffic, so the first request after that is slow.

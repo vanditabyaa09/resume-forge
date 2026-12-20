@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ResumeError } from "@/lib/extract-pdf";
 import { analyzeResume, assessCandidate, GROQ_MODEL } from "@/lib/groq";
+import { perVisitorLimiter, siteLimiter } from "@/lib/rate-limit";
 import { makePdfFile, SAMPLE_RESUME_LINES } from "@/test/make-pdf";
 
 import { POST } from "./route";
@@ -18,13 +19,16 @@ const fakeAnalysis = { overallScore: 77 };
 const fakeAssessment = { fitScore: 81, verdict: "interview" };
 const JOB_TEXT = "Senior Frontend Engineer. Must have React and TypeScript. Nice to have: AWS.";
 
-function post(fields: Record<string, string | File>): Promise<Response> {
+function post(fields: Record<string, string | File>, ip?: string): Promise<Response> {
   const body = new FormData();
   for (const [key, value] of Object.entries(fields)) body.append(key, value);
-  return POST(new Request("http://localhost/api/analyze", { method: "POST", body }));
+  const headers = ip ? { "cf-connecting-ip": ip } : undefined;
+  return POST(new Request("http://localhost/api/analyze", { method: "POST", body, headers }));
 }
 
 beforeEach(() => {
+  perVisitorLimiter.reset();
+  siteLimiter.reset();
   vi.mocked(analyzeResume).mockReset().mockResolvedValue(fakeAnalysis as never);
   vi.mocked(assessCandidate).mockReset().mockResolvedValue(fakeAssessment as never);
 });
@@ -147,5 +151,45 @@ describe("POST /api/analyze: errors", () => {
 
     expect(res.status).toBe(500);
     expect((await res.json()).error).toBe("Something went wrong on our side. Please try again.");
+  });
+});
+
+describe("POST /api/analyze: rate limits", () => {
+  const resume = () => makePdfFile(SAMPLE_RESUME_LINES);
+
+  it("returns 429 with Retry-After once the site-wide limit is hit", async () => {
+    for (const ip of ["1.1.1.1", "2.2.2.2", "3.3.3.3"]) {
+      expect((await post({ resume: resume() }, ip)).status).toBe(200);
+    }
+
+    const res = await post({ resume: resume() }, "4.4.4.4");
+
+    expect(res.status).toBe(429);
+    expect(Number(res.headers.get("Retry-After"))).toBeGreaterThan(0);
+    expect((await res.json()).error).toMatch(/busy right now/);
+    expect(analyzeResume).toHaveBeenCalledTimes(3);
+  });
+
+  it("returns 429 once one visitor hits their own limit", async () => {
+    // Fill the visitor's allowance directly, spread over 5 minutes so the
+    // site-wide limit doesn't trigger first.
+    const now = Date.now();
+    for (let i = 0; i < 5; i++) perVisitorLimiter.record("9.9.9.9", now - i * 60_000);
+
+    const res = await post({ resume: resume() }, "9.9.9.9");
+
+    expect(res.status).toBe(429);
+    expect((await res.json()).error).toMatch(/a lot of analyses/);
+    expect(analyzeResume).not.toHaveBeenCalled();
+    // Other visitors are fine.
+    expect((await post({ resume: resume() }, "8.8.8.8")).status).toBe(200);
+  });
+
+  it("doesn't count requests that fail validation", async () => {
+    for (let i = 0; i < 6; i++) {
+      const res = await post({ resume: new File(["hi"], "resume.txt", { type: "text/plain" }) }, "7.7.7.7");
+      expect(res.status).toBe(400);
+    }
+    expect((await post({ resume: resume() }, "7.7.7.7")).status).toBe(200);
   });
 });
